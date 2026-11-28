@@ -2,31 +2,34 @@ name: Babble Steam Frame watch
 
 on:
   schedule:
-    # Starts every 30 minutes (times are UTC). The script then waits a random
-    # 0-25 minutes, so each check lands at a random moment in its half hour.
-    - cron: "11,41 * * * *"
+    # GitHub's own schedule is unreliable (often hours late), so each run stays
+    # alive for ~5.5 hours and checks every 15 +/- 4 minutes by itself. A new run
+    # is queued every hour and takes over when the previous one ends.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       test_alert:
-        description: "Send a TEST alarm to your phone, PC and Gmail"
+        description: "Send a TEST alarm (phone, PC and email via GitHub issue)"
         type: boolean
         default: false
 
 permissions:
-  contents: write   # lets the job save state.json (what the shop looked like last time)
+  contents: write   # save state.json (what the shop looked like last time)
+  issues: write     # open an issue that @mentions you -> GitHub emails you
 
 concurrency:
-  group: babble-watch
+  # Tests get their own lane so they never wait behind the long-running checker.
+  group: babble-watch-${{ (github.event_name == 'workflow_dispatch' && inputs.test_alert) && 'test' || 'main' }}
   cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the Babble shop
+      - name: Check the Babble shop every 15 +/- 4 minutes
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
@@ -34,26 +37,32 @@ jobs:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT: ${{ github.event_name }}
           TEST_ALERT: ${{ inputs.test_alert }}
         run: |
-          if [ "$EVENT" = "workflow_dispatch" ] && [ "$TEST_ALERT" = "true" ]; then
-            python3 check.py --test
-          elif [ "$EVENT" = "schedule" ]; then
-            python3 check.py --max-delay 1500
-          else
-            python3 check.py
-          fi
-
-      - name: Save what the shop looks like now
-        run: |
-          git add state.json 2>/dev/null || true
-          if git diff --cached --quiet; then
-            echo "Nothing new to save."
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update shop snapshot"
-          git pull --rebase
-          git push
+
+          save_state() {
+            git add state.json 2>/dev/null || true
+            if ! git diff --cached --quiet; then
+              git commit -q -m "Update shop snapshot"
+              git pull -q --rebase && git push -q || echo "Could not push state (will try next time)."
+            fi
+          }
+
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$TEST_ALERT" = "true" ]; then
+            python3 check.py --test
+            exit $?
+          fi
+
+          end=$((SECONDS + 330 * 60))     # keep checking for 5.5 hours
+          while :; do
+            python3 check.py || echo "Check reported a problem (see above)."
+            save_state
+            wait=$(( (11 + RANDOM % 9) * 60 + RANDOM % 60 ))   # 11:00 - 19:59 minutes
+            [ $((SECONDS + wait)) -ge $end ] && break
+            echo "Next check in $((wait / 60)) min $((wait % 60)) s"
+            sleep $wait
+          done

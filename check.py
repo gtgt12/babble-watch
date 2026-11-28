@@ -390,6 +390,29 @@ def send_email(cfg, alert):
         smtp.send_message(msg)
 
 
+def send_github_issue(cfg, alert):
+    """Opens an issue in this repo that @mentions the owner -> GitHub emails them."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER") or repo.split("/")[0]
+    body = f"@{owner}\n\n{alert.body}"
+    if alert.url:
+        body += f"\n\n**Store page:** {alert.url}"
+    payload = {"title": alert.email_subject, "body": body}
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/issues",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+            "Accept": "application/vnd.github+json",
+            "User-Agent": USER_AGENT,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        resp.read()
+
+
 def deliver(cfg, alert, dry_run=False):
     """Sends on every configured channel. Returns True if at least one worked."""
     if dry_run:
@@ -404,6 +427,8 @@ def deliver(cfg, alert, dry_run=False):
         channels.append((f"ntfy (phone + PC alarm{via_email})", send_ntfy))
     if cfg["gmail"] and cfg["gmail_password"]:
         channels.append(("Gmail", send_email))
+    if os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY"):
+        channels.append(("GitHub issue (emails you)", send_github_issue))
     if not channels:
         print("ERROR: no alert channel is set up. Add the NTFY_TOPIC and/or GMAIL_* secrets.")
         return False
