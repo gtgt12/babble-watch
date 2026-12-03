@@ -23,7 +23,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $AppDir    = Split-Path -Parent $ConfigPath
 $StatePath = Join-Path $AppDir 'last-message.txt'
@@ -41,7 +40,40 @@ function Write-Log([string]$Message) {
     } catch { }
 }
 
-# --- Master volume control (Windows Core Audio) --------------------------------------------
+Write-Log "Starting (pid $PID)."
+
+# Windows may not be fully ready right after sign-in: keep trying instead of quitting.
+for ($try = 1; ; $try++) {
+    try { Add-Type -AssemblyName System.Windows.Forms, System.Drawing; break }
+    catch {
+        Write-Log "Windows forms not ready yet (try $try): $($_.Exception.Message)"
+        if ($try -ge 20) { exit 1 }
+        Start-Sleep -Seconds 15
+    }
+}
+
+# Taskbar flashing (optional extra).
+try {
+    if (-not ('BabbleFlash' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class BabbleFlash {
+    [StructLayout(LayoutKind.Sequential)]
+    struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
+    public static void Start(IntPtr h) {
+        FLASHWINFO f = new FLASHWINFO();
+        f.cbSize = (uint)Marshal.SizeOf(f); f.hwnd = h; f.dwFlags = 3 | 4; f.uCount = uint.MaxValue; f.dwTimeout = 0;
+        FlashWindowEx(ref f);
+    }
+}
+'@
+    }
+} catch { Write-Log "Taskbar flashing unavailable: $($_.Exception.Message)" }
+
+# --- Master volume control (Windows Core Audio, optional) ------------------------------------
+try {
 if (-not ('BabbleAudio' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -89,6 +121,7 @@ public class BabbleAudio {
 }
 '@
 }
+} catch { Write-Log "Volume control unavailable (alarm still rings): $($_.Exception.Message)" }
 
 # --- The alarm window ------------------------------------------------------------------------
 function Show-Alarm([string]$Title, [string]$Message, [string]$Url, [bool]$Loud, [string]$SentAt) {
@@ -188,7 +221,33 @@ function Show-Alarm([string]$Title, [string]$Message, [string]$Url, [bool]$Loud,
             $timer.Add_Tick({ $player.Stop(); $timer.Stop() })
             $timer.Start()
         }
-        $form.Add_Shown({ $form.Activate(); $open.Focus() })
+        if ($Loud) {
+            # Full screen, blinking red / yellow until clicked.
+            $form.FormBorderStyle = 'None'
+            $form.WindowState = 'Maximized'
+            $titleLabel.Font = New-Object System.Drawing.Font('Segoe UI', 36, [System.Drawing.FontStyle]::Bold)
+            $titleLabel.Height = 220
+            $titleLabel.Padding = New-Object System.Windows.Forms.Padding(40, 40, 40, 0)
+            $body.Font = New-Object System.Drawing.Font('Segoe UI', 18)
+            $bodyHolder.Padding = New-Object System.Windows.Forms.Padding(44, 10, 44, 10)
+            $buttons.Height = 110
+            foreach ($b in @($stop, $open)) { $b.Font = New-Object System.Drawing.Font('Segoe UI', 20, [System.Drawing.FontStyle]::Bold) }
+            $script:blinkOn = $false
+            $blink = New-Object System.Windows.Forms.Timer
+            $blink.Interval = 450
+            $blink.Add_Tick({
+                $script:blinkOn = -not $script:blinkOn
+                $bg = if ($script:blinkOn) { [System.Drawing.Color]::FromArgb(255, 214, 0) } else { [System.Drawing.Color]::FromArgb(200, 20, 30) }
+                $fg = if ($script:blinkOn) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::White }
+                $form.BackColor = $bg; $body.BackColor = $bg
+                $form.ForeColor = $fg; $body.ForeColor = $fg
+            })
+            $blink.Start()
+        }
+        $form.Add_Shown({
+            $form.Activate(); $open.Focus()
+            try { if ('BabbleFlash' -as [type]) { [BabbleFlash]::Start($form.Handle) } } catch { }
+        })
         [void]$form.ShowDialog()
     } finally {
         if ($player) { $player.Stop(); $player.Dispose() }
