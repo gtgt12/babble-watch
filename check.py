@@ -623,7 +623,7 @@ def main():
             "test", "TEST: Babble watcher alarm",
             "This is a test. If your phone rang, your PC showed a red alarm window, and you got this "
             "email, everything is set up. The real alarm looks exactly like this.",
-            PRO_URL, 5, ["test_tube", "rotating_light"], "TEST: Babble watcher alarm",
+            PRO_URL, 5, ["test_tube", "rotating_light"], "BABBLE ALERT TEST: Babble watcher alarm (not real)",
         )
         return 0 if deliver(cfg, alert, args.dry_run) else 1
 
