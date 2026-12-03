@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>Babble Alarm</title>
+<style>
+  :root { --bg:#000; --dim:#5a5a5a; --text:#9a9a9a; --red:#c8141e; --yellow:#ffd600; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; overflow:hidden;
+    -webkit-user-select:none; user-select:none; }
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; }
+  .hidden { display:none !important; }
+  h1 { font-size:clamp(26px,5vw,44px); margin:0 0 12px; color:#ddd; }
+  p { font-size:clamp(16px,2.6vw,22px); line-height:1.45; max-width:680px; margin:8px 0; }
+  input { width:min(560px,90vw); font-size:20px; padding:14px 16px; border-radius:12px; border:1px solid #444;
+    background:#111; color:#eee; text-align:center; margin:14px 0 4px; }
+  button { font-size:clamp(20px,3.4vw,28px); font-weight:700; padding:18px 34px; border-radius:16px; border:0; margin:10px;
+    background:#2f6fed; color:#fff; cursor:pointer; }
+  button.secondary { background:#2a2a2a; color:#ddd; font-weight:600; }
+  .small { font-size:15px; color:var(--dim); }
+  /* Watching screen: almost black, small text that drifts to avoid burn-in */
+  #watch { justify-content:flex-start; align-items:flex-start; }
+  #drift { position:absolute; transition:top 2s, left 2s; }
+  #clock { font-size:clamp(40px,9vw,96px); font-weight:200; color:#3a3a3a; letter-spacing:1px; }
+  #status { font-size:16px; color:#3a3a3a; margin-top:6px; }
+  #status.bad { color:#8a3a2a; }
+  /* Alarm screen */
+  #alarm { background:var(--red); color:#fff; }
+  #alarm.flip { background:var(--yellow); color:#000; }
+  #alarm h1 { font-size:clamp(34px,7vw,72px); color:inherit; }
+  #alarm p { font-size:clamp(20px,3.6vw,30px); }
+  #alarm button { font-size:clamp(24px,4vw,36px); padding:24px 44px; }
+  #alarm .stop { background:#fff; color:#000; }
+  #alarm .go { background:#111; color:#fff; }
+  #notice { background:#15171d; color:#ddd; }
+  #notice pre { white-space:pre-wrap; text-align:left; font:inherit; font-size:18px; max-width:760px; max-height:50vh; overflow:auto; }
+</style>
+</head>
+<body>
+
+<!-- 1. Setup / start -->
+<div id="setup" class="screen">
+  <h1>Babble Alarm</h1>
+  <p>Rings loudly and flashes when the Babble Mouth Tracker Pro (Steam Frame) goes on sale.</p>
+  <input id="topic" placeholder="your channel name (babble-frame-…)" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <div class="small">Saved on this device. Only needed once.</div>
+  <button id="start">Start watching</button>
+  <p class="small">Before you leave it: plug the iPad in, turn the volume up, and set<br>
+    <b>Settings → Display &amp; Brightness → Auto-Lock → Never</b>. Keep this page open.</p>
+</div>
+
+<!-- 2. Watching (dim) -->
+<div id="watch" class="screen hidden">
+  <div id="drift">
+    <div id="clock">--:--</div>
+    <div id="status">starting…</div>
+  </div>
+</div>
+
+<!-- 3. Big alarm -->
+<div id="alarm" class="screen hidden">
+  <h1 id="aTitle">Babble Steam Frame tracker is AVAILABLE!</h1>
+  <p id="aMsg"></p>
+  <div>
+    <button class="go" id="aGo">Open store page</button>
+    <button class="stop" id="aStop">Stop alarm</button>
+  </div>
+</div>
+
+<!-- 4. Quiet notice (page changed, not on sale) -->
+<div id="notice" class="screen hidden">
+  <h1 id="nTitle"></h1>
+  <pre id="nMsg"></pre>
+  <button class="secondary" id="nOk">OK</button>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var STORE = "https://babble.diy/store/babble-tracker-pro/";
+  var SERVER = "https://ntfy.sh";
+  var POLL_MS = 20000;
+  var $ = function (id) { return document.getElementById(id); };
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function show(id) { ["setup", "watch", "alarm", "notice"].forEach(function (s) { $(s).classList.toggle("hidden", s !== id); }); }
+
+  // Topic: from the address (#topic) or remembered from last time.
+  var hashTopic = decodeURIComponent((location.hash || "").replace(/^#/, "")).trim();
+  if (hashTopic) store("babble-topic", hashTopic);
+  $("topic").value = hashTopic || store("babble-topic") || "";
+
+  // ---------- Sound (Web Audio, no files needed) ----------
+  var ctx = null, sirenTimer = null, sirenGain = null;
+  function audio() {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // A silent tone keeps iOS audio "awake" so the alarm can start later without a tap.
+      var keep = ctx.createOscillator(), g = ctx.createGain();
+      g.gain.value = 0.0001; keep.connect(g); g.connect(ctx.destination); keep.start();
+    }
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  function beep(freq, dur, vol, type) {
+    var c = audio(), o = c.createOscillator(), g = c.createGain();
+    o.type = type || "square"; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + dur);
+  }
+  function startSiren() {
+    stopSiren();
+    var hi = false, started = Date.now();
+    sirenTimer = setInterval(function () {
+      hi = !hi; beep(hi ? 1320 : 880, 0.24, 0.9);
+      $("alarm").classList.toggle("flip", hi);
+      if (Date.now() - started > 10 * 60 * 1000) stopSiren(true);  // sound stops after 10 min, screen keeps flashing
+    }, 250);
+  }
+  function stopSiren(keepFlash) {
+    if (sirenTimer) { clearInterval(sirenTimer); sirenTimer = null; }
+    if (keepFlash) sirenTimer = setInterval(function () { $("alarm").classList.toggle("flip"); }, 500);
+  }
+
+  // ---------- Keep the screen on ----------
+  var wakeLock = null;
+  function keepAwake() {
+    if ("wakeLock" in navigator && document.visibilityState === "visible") {
+      navigator.wakeLock.request("screen").then(function (l) { wakeLock = l; }).catch(function () {});
+    }
+  }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { keepAwake(); audio(); poll(); } });
+
+  // ---------- Watching ----------
+  var topic = "", since = "", lastOk = 0, fails = 0;
+  function setStatus(text, bad) { var s = $("status"); s.textContent = text; s.classList.toggle("bad", !!bad); }
+  function tickClock() {
+    var d = new Date();
+    $("clock").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    var ago = lastOk ? Math.round((Date.now() - lastOk) / 1000) : null;
+    if (fails >= 3) setStatus("can't reach the alarm server – check Wi-Fi", true);
+    else setStatus(ago === null ? "starting…" : "watching · checked " + ago + "s ago");
+  }
+  function drift() {  // move the dim text a little every minute so nothing stays in one place
+    var d = $("drift"), w = innerWidth - d.offsetWidth - 40, h = innerHeight - d.offsetHeight - 40;
+    d.style.left = (20 + Math.random() * Math.max(0, w)) + "px";
+    d.style.top = (20 + Math.random() * Math.max(0, h)) + "px";
+  }
+
+  function handle(msg) {
+    var prio = msg.priority || 3, title = msg.title || "Babble watcher", text = msg.message || "";
+    if (prio >= 5) {
+      $("aTitle").textContent = title; $("aMsg").textContent = text;
+      $("aGo").onclick = function () { window.open(msg.click || STORE, "_blank"); };
+      show("alarm"); startSiren();
+    } else if (prio >= 4 && $("alarm").classList.contains("hidden")) {
+      $("nTitle").textContent = title; $("nMsg").textContent = text;
+      show("notice"); beep(988, 0.25, 0.6, "sine"); setTimeout(function () { beep(1319, 0.4, 0.6, "sine"); }, 260);
+    }
+  }
+
+  var polling = false;
+  function poll() {
+    if (!topic || polling) return;
+    polling = true;
+    fetch(SERVER + "/" + encodeURIComponent(topic) + "/json?poll=1&since=" + encodeURIComponent(since), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+      .then(function (body) {
+        lastOk = Date.now(); fails = 0;
+        body.split("\n").forEach(function (line) {
+          if (!line.trim()) return;
+          var m; try { m = JSON.parse(line); } catch (e) { return; }
+          if (m.event !== "message") return;
+          since = m.id; store("babble-since", since);
+          handle(m);
+        });
+      })
+      .catch(function () { fails++; })
+      .then(function () { polling = false; tickClock(); });
+  }
+
+  function start() {
+    topic = $("topic").value.trim().toLowerCase();
+    if (!/^[-_a-z0-9]{1,64}$/.test(topic)) { alert("Please enter your channel name (babble-frame-…)."); return; }
+    store("babble-topic", topic);
+    since = store("babble-since") || String(Math.floor(Date.now() / 1000));
+    audio(); beep(660, 0.15, 0.5, "sine");   // the tap unlocks sound on iPad
+    keepAwake();
+    if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+    show("watch"); drift(); tickClock(); poll();
+    setInterval(poll, POLL_MS); setInterval(tickClock, 5000); setInterval(drift, 60000);
+  }
+
+  $("start").onclick = start;
+  $("aStop").onclick = function () { stopSiren(); $("alarm").classList.remove("flip"); show("watch"); };
+  $("nOk").onclick = function () { show("watch"); };
+})();
+</script>
+</body>
+</html>
