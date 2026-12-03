@@ -3,7 +3,7 @@ name: Babble Steam Frame watch
 on:
   schedule:
     # GitHub's own schedule is unreliable (often hours late), so each run stays
-    # alive for ~5.5 hours and checks every 15 +/- 4 minutes by itself. A new run
+    # alive for ~5.5 hours and checks every 5 +/- 4 minutes by itself. A new run
     # is queued every hour and takes over when the previous one ends.
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the Babble shop every 15 +/- 4 minutes
+      - name: Check the Babble shop every 5 +/- 4 minutes
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
@@ -61,7 +61,7 @@ jobs:
           while :; do
             python3 check.py || echo "Check reported a problem (see above)."
             save_state
-            wait=$(( (11 + RANDOM % 9) * 60 + RANDOM % 60 ))   # 11:00 - 19:59 minutes
+            wait=$(( (1 + RANDOM % 9) * 60 + RANDOM % 60 ))   # 1:00 - 9:59 minutes (5 +/- 4)
             [ $((SECONDS + wait)) -ge $end ] && break
             echo "Next check in $((wait / 60)) min $((wait % 60)) s"
             sleep $wait
