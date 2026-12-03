@@ -49,6 +49,11 @@
   <input id="topic" placeholder="your channel name (babble-frame-…)" autocapitalize="none" autocorrect="off" spellcheck="false">
   <div class="small">Saved on this device. Only needed once.</div>
   <button id="start">Start watching</button>
+  <div id="phoneBox" class="hidden" style="margin-top:18px;border-top:1px solid #333;padding-top:18px;">
+    <p><b style="color:#ddd">On an Android phone?</b> Install the free <b>ntfy</b> app (by Philipp C. Heckel) from Google Play, then tap:</p>
+    <button id="ntfyBtn" class="secondary">Add to ntfy app</button>
+    <p class="small">ntfy opens and subscribes you. Then in ntfy: ⋮ → Settings → "Keep alerting for highest priority" → ON.</p>
+  </div>
   <p class="small">Before you leave it: plug the iPad in, turn the volume up, and set<br>
     <b>Settings → Display &amp; Brightness → Auto-Lock → Never</b>. Keep this page open.</p>
 </div>
@@ -196,6 +201,13 @@
   }
 
   $("start").onclick = start;
+  if (/Android/i.test(navigator.userAgent)) $("phoneBox").classList.remove("hidden");
+  $("ntfyBtn").onclick = function () {
+    var t = $("topic").value.trim().toLowerCase();
+    if (!/^[-_a-z0-9]{1,64}$/.test(t)) { alert("Please enter your channel name (babble-frame-…)."); return; }
+    store("babble-topic", t);
+    location.href = "ntfy://ntfy.sh/" + t + "?display=" + encodeURIComponent("Babble alarm");
+  };
   $("aStop").onclick = function () { stopSiren(); $("alarm").classList.remove("flip"); show("watch"); };
   $("nOk").onclick = function () { show("watch"); };
 })();
