@@ -16,6 +16,7 @@ on:
 permissions:
   contents: write   # save state.json (what the shop looked like last time)
   issues: write     # open an issue that @mentions you -> GitHub emails you
+  actions: write    # start the next run when this one ends (no gaps)
 
 concurrency:
   # Tests get their own lane so they never wait behind the long-running checker.
@@ -66,3 +67,9 @@ jobs:
             echo "Next check in $((wait / 60)) min $((wait % 60)) s"
             sleep $wait
           done
+
+      - name: Start the next run right away (GitHub's hourly schedule often skips)
+        if: always() && !(github.event_name == 'workflow_dispatch' && inputs.test_alert)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run babble-watch.yml --ref main -f test_alert=false
