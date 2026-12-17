@@ -3,7 +3,7 @@ name: Babble Steam Frame watch
 on:
   schedule:
     # GitHub's own schedule is unreliable (often hours late), so each run stays
-    # alive for ~5.5 hours and checks every 5 +/- 4 minutes by itself. A new run
+    # alive for ~5.5 hours and checks every 4 +/- 2 minutes by itself. A new run
     # is queued every hour and takes over when the previous one ends.
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the Babble shop every 5 +/- 4 minutes
+      - name: Check the Babble shop every 4 +/- 2 minutes
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
@@ -59,19 +59,13 @@ jobs:
           fi
 
           end=$((SECONDS + 330 * 60))     # keep checking for 5.5 hours
-          # Pro page: every ~1 minute (30-90 s). Everything (shop, blog, YouTube,
-          # GitHub releases): every ~5 minutes (1-9 min).
-          next_full=0
+          # Everything (Pro page, shop, blog, YouTube, GitHub releases) every 4 +/- 2 minutes.
           while :; do
-            if [ $SECONDS -ge $next_full ]; then
-              python3 check.py || echo "Check reported a problem (see above)."
-              next_full=$(( SECONDS + (1 + RANDOM % 9) * 60 + RANDOM % 60 ))
-            else
-              python3 check.py --pro-only || echo "Quick check reported a problem (see above)."
-            fi
+            python3 check.py || echo "Check reported a problem (see above)."
             save_state
-            wait=$(( 30 + RANDOM % 61 ))   # 30 - 90 seconds
+            wait=$(( 120 + RANDOM % 241 ))   # 2:00 - 6:00 minutes (4 +/- 2)
             [ $((SECONDS + wait)) -ge $end ] && break
+            echo "Next check in $((wait / 60)) min $((wait % 60)) s"
             sleep $wait
           done
 
