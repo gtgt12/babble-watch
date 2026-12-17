@@ -59,12 +59,19 @@ jobs:
           fi
 
           end=$((SECONDS + 330 * 60))     # keep checking for 5.5 hours
+          # Pro page: every ~1 minute (30-90 s). Everything (shop, blog, YouTube,
+          # GitHub releases): every ~5 minutes (1-9 min).
+          next_full=0
           while :; do
-            python3 check.py || echo "Check reported a problem (see above)."
+            if [ $SECONDS -ge $next_full ]; then
+              python3 check.py || echo "Check reported a problem (see above)."
+              next_full=$(( SECONDS + (1 + RANDOM % 9) * 60 + RANDOM % 60 ))
+            else
+              python3 check.py --pro-only || echo "Quick check reported a problem (see above)."
+            fi
             save_state
-            wait=$(( (1 + RANDOM % 9) * 60 + RANDOM % 60 ))   # 1:00 - 9:59 minutes (5 +/- 4)
+            wait=$(( 30 + RANDOM % 61 ))   # 30 - 90 seconds
             [ $((SECONDS + wait)) -ge $end ] && break
-            echo "Next check in $((wait / 60)) min $((wait % 60)) s"
             sleep $wait
           done
 

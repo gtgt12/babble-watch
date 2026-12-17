@@ -481,7 +481,8 @@ def run_check(args, cfg):
     new_pages = dict(old_pages)
     alarm_reasons, notices, problems = [], [], []
 
-    for page in PAGES:
+    pages = [p for p in PAGES if p["id"] == "pro"] if args.pro_only else PAGES
+    for page in pages:
         try:
             if args.html_dir:
                 with open(os.path.join(args.html_dir, page["id"] + ".html"), encoding="utf-8") as f:
@@ -526,7 +527,10 @@ def run_check(args, cfg):
             entry["products"] = result["products"]
         new_pages[page["id"]] = entry
 
-    feeds_state, feed_alarms, feed_notices, feed_problems = check_feeds(state.get("feeds", {}), args.html_dir)
+    if args.pro_only:   # quick check: Pro page only, feeds untouched
+        feeds_state, feed_alarms, feed_notices, feed_problems = state.get("feeds", {}), [], [], []
+    else:
+        feeds_state, feed_alarms, feed_notices, feed_problems = check_feeds(state.get("feeds", {}), args.html_dir)
     alarm_reasons += feed_alarms
     notices += feed_notices
     if feed_problems and len(feed_problems) == len(FEEDS):
@@ -615,6 +619,7 @@ def main():
     ap.add_argument("--test", action="store_true", help="send a test alarm on every channel and exit")
     ap.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
     ap.add_argument("--html-dir", help="(testing) read <page id>.html files from here instead of the web")
+    ap.add_argument("--pro-only", action="store_true", help="quick check of only the Pro product page")
     args = ap.parse_args()
     cfg = settings()
 
