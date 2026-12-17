@@ -357,9 +357,6 @@ def send_ntfy(cfg, alert):
     if alert.url:
         payload["click"] = alert.url
         payload["actions"] = [{"action": "view", "label": "Open store page", "url": alert.url}]
-    # ntfy.sh only emails for signed-in accounts, so this needs NTFY_TOKEN.
-    if cfg["email_to"] and cfg["ntfy_token"] and not cfg["gmail_password"]:
-        payload["email"] = cfg["email_to"]
     req = urllib.request.Request(
         cfg["ntfy_server"] + "/",
         data=json.dumps(payload).encode("utf-8"),
@@ -423,8 +420,7 @@ def deliver(cfg, alert, dry_run=False):
         return True
     channels = []
     if cfg["ntfy_topic"]:
-        via_email = " + email" if (cfg["email_to"] and cfg["ntfy_token"] and not cfg["gmail_password"]) else ""
-        channels.append((f"ntfy (phone + PC alarm{via_email})", send_ntfy))
+        channels.append(("ntfy (phone + PC alarm)", send_ntfy))
     if cfg["gmail"] and cfg["gmail_password"]:
         channels.append(("Gmail", send_email))
     if os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY"):
