@@ -2,7 +2,7 @@
  * Babble Steam Frame watcher: BACKUP on Google's servers (Google Apps Script).
  *
  * Completely separate from the GitHub checker: different servers, different
- * internet address, own schedule. Every 5 minutes it checks the Babble Mouth
+ * internet address, own schedule. Every 5 +/- 2 minutes it checks the Babble Mouth
  * Tracker Pro page and the shop. When the Pro looks orderable it sends the same
  * loud alarm (ntfy -> phone, iPad page, PC) and an email from your Gmail.
  *
@@ -10,7 +10,7 @@
  * changes are left to the GitHub checker, so you don't get everything twice.
  *
  * Functions you can run from the editor:
- *   setup()     start the 5-minute timer (run once)
+ *   setup()     start the timer (run once)
  *   sendTest()  send a test alarm to phone/iPad/PC + test email
  *   check()     run one check now
  *   stop()      stop the timer
@@ -29,9 +29,9 @@ var FAIL_ALERT_AFTER = 12;  // warn after ~1 hour of failed checks
 
 function setup() {
   stop();
-  ScriptApp.newTrigger('check').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('tick').timeBased().everyMinutes(1).create();
   check();
-  Logger.log('Backup watcher started: checks every 5 minutes.');
+  Logger.log('Backup watcher started: checks every 5 +/- 2 minutes (random).');
 }
 
 function stop() {
@@ -45,8 +45,17 @@ function sendTest() {
          'If your phone, iPad and PC rang and you got this email, the backup works.', 5);
 }
 
+// Runs every minute, but only really checks at a random time 3-7 minutes after the last check.
+function tick() {
+  var props = PropertiesService.getScriptProperties();
+  var next = Number(props.getProperty('nextAt') || 0);
+  if (Date.now() < next) return;
+  check();
+}
+
 function check() {
   var props = PropertiesService.getScriptProperties();
+  props.setProperty('nextAt', String(Date.now() + Math.round((3 + Math.random() * 4) * 60 * 1000)));
   var state = JSON.parse(props.getProperty('state') || '{}');
   var reasons = [], problems = [];
 
