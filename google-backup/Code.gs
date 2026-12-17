@@ -77,6 +77,8 @@ function check() {
            'The Google backup checker thinks the Babble Mouth Tracker Pro can be ordered now.\n\nWhy:\n- ' +
            reasons.join('\n- '), 5);
     state.reminders = REMINDERS;
+    state.releasedAt = new Date().toISOString();
+    state.reasons = reasons;
   } else if (released && state.reminders > 0) {
     alarm_('[REMINDER] BABBLE ALERT: Steam Frame tracker (Pro) still looks available [Google backup]',
            'Reminder: Babble Steam Frame tracker looks AVAILABLE',
@@ -95,6 +97,7 @@ function check() {
     }
   } else { state.fails = 0; state.failWarned = false; }
 
+  state.checkedAt = new Date().toISOString();
   props.setProperty('state', JSON.stringify(state));
   Logger.log((released ? 'LOOKS AVAILABLE: ' + reasons.join('; ') : 'still coming soon') +
              (problems.length ? ' | problems: ' + problems.join('; ') : ''));
@@ -144,4 +147,24 @@ function push_(title, body, priority) {
       actions: [{ action: 'view', label: 'Open store page', url: PRO_URL }] })
   });
   Logger.log('ntfy answered ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+}
+
+
+// ---------- status address (read by the iPad page, PC alarm and GitHub) ----------
+// Google can't get through ntfy's shared-address limit, so the GitHub checker, the PC
+// alarm and the iPad page read this address every minute and relay the alarm to ntfy.
+// Deploy -> New deployment -> Web app -> Execute as: Me, Who has access: Anyone.
+function doGet() {
+  var state = JSON.parse(PropertiesService.getScriptProperties().getProperty('state') || '{}');
+  var test = JSON.parse(PropertiesService.getScriptProperties().getProperty('test') || '{}');
+  var out = { released: !!state.released, releasedAt: state.releasedAt || null,
+              reasons: state.reasons || [], checkedAt: state.checkedAt || null,
+              test: test.at && (Date.now() - Date.parse(test.at) < 10 * 60 * 1000) ? test.at : null };
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Makes the status address say "TEST" for 10 minutes, so you can test the relays.
+function relayTest() {
+  PropertiesService.getScriptProperties().setProperty('test', JSON.stringify({ at: new Date().toISOString() }));
+  Logger.log('Status address now shows a TEST alarm for 10 minutes.');
 }
