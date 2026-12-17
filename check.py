@@ -99,6 +99,11 @@ PAGES = [
 ]
 PRODUCT_ALARM_WORDS = r"\bpro\b|frame"
 
+# The separate Google backup checker publishes its result here. If it says "on sale",
+# GitHub relays the alarm (Google itself can't get through ntfy's shared-address limit).
+GOOGLE_STATUS_URL = ("https://script.google.com/macros/s/"
+                     "AKfycbyyXUuPcUpP_wy-AUlCgoz2ELiYV8sW8CakV3NkIogx7Xfa5Hkxnw65UtkzlHWOzQV3/exec")
+
 # Babble's announcement feeds. A new post = heads-up; a new post about the Pro/Frame that
 # talks about ordering/launch = ALARM.
 FEEDS = [
@@ -532,8 +537,35 @@ def run_check(args, cfg):
     if feed_problems and len(feed_problems) == len(FEEDS):
         problems += feed_problems
 
+    google_relayed = state.get("google_relayed")
+    google_test = None
+    if not args.html_dir:
+        try:
+            g = json.loads(fetch(GOOGLE_STATUS_URL, attempts=1))
+            key = None
+            if g.get("test"):
+                key = "test:" + g["test"]
+            elif g.get("released") and g.get("releasedAt"):
+                at = datetime.fromisoformat(g["releasedAt"].replace("Z", "+00:00"))
+                if (datetime.now(timezone.utc) - at).total_seconds() < 6 * 3600:
+                    key = "release:" + g["releasedAt"]
+            print(f"[google] backup says {'ON SALE' if g.get('released') else 'still coming soon'}"
+                  + (" (test signal)" if g.get("test") else ""))
+            if key and key != google_relayed:
+                if key.startswith("test:"):
+                    google_test = key
+                else:
+                    alarm_reasons += ["Google backup checker: " + r for r in (g.get("reasons") or ["says it's on sale"])]
+                google_relayed = key
+        except Exception as exc:
+            print(f"[google] could not read the backup's status: {exc}")
+
     first_run = not old_pages
     alerts = []
+    if google_test:
+        alerts.append(Alert("test", "TEST: Google backup alarm (relayed by GitHub)",
+                            "Test of the Google backup checker. Relayed by GitHub.", PRO_URL, 5,
+                            ["test_tube", "rotating_light"], "BABBLE ALERT TEST: Google backup relay (not real)"))
     reminders_left = state.get("reminders_left", 0)
     any_released = any(p.get("released") for p in new_pages.values())
 
@@ -596,6 +628,7 @@ def run_check(args, cfg):
     new_state = {
         "pages": new_pages,
         "feeds": feeds_state,
+        "google_relayed": google_relayed,
         "reminders_left": reminders_left,
         "fail_streak": fail_streak,
         "fail_notified": fail_notified,

@@ -188,6 +188,27 @@
       .then(function () { polling = false; tickClock(); });
   }
 
+  // ---------- Google backup checker relay ----------
+  // Google checks Babble on its own, but can't reach ntfy. Every minute this page asks
+  // Google; if Google says "on sale", the page sends the alarm to ntfy (phone, PC and this
+  // page then ring). Babble's site is never contacted from here.
+  var GOOGLE = "https://script.google.com/macros/s/AKfycbyyXUuPcUpP_wy-AUlCgoz2ELiYV8sW8CakV3NkIogx7Xfa5Hkxnw65UtkzlHWOzQV3/exec";
+  function googleRelay() {
+    if (!topic) return;
+    fetch(GOOGLE, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) {
+      var key = null, test = false;
+      if (s.test) { key = "test:" + s.test; test = true; }
+      else if (s.released && s.releasedAt && (Date.now() - Date.parse(s.releasedAt)) < 6 * 3600 * 1000) key = "release:" + s.releasedAt;
+      if (!key || store("babble-google-relayed") === key) return;
+      store("babble-google-relayed", key);
+      return fetch(SERVER + "/", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: topic, priority: 5, tags: ["rotating_light"], click: STORE,
+          title: test ? "TEST: Google backup alarm (relayed by iPad)" : "Babble Steam Frame tracker looks AVAILABLE - go order! [Google backup]",
+          message: test ? "Test of the Google backup checker. Relayed by your iPad." :
+            "The Google backup checker says the Pro can be ordered now:\n- " + (s.reasons || []).join("\n- ") }) });
+    }).catch(function () {});
+  }
+
   function start() {
     topic = $("topic").value.trim().toLowerCase();
     if (!/^[-_a-z0-9]{1,64}$/.test(topic)) { alert("Please enter your channel name (babble-frame-…)."); return; }
@@ -198,6 +219,7 @@
     if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
     show("watch"); drift(); tickClock(); poll();
     setInterval(poll, POLL_MS); setInterval(tickClock, 5000); setInterval(drift, 60000);
+    googleRelay(); setInterval(googleRelay, 60000);
   }
 
   $("start").onclick = start;

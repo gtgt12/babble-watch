@@ -286,6 +286,40 @@ if (Test-Path $StatePath) {
 if (-not $since) { $since = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 
 Write-Log "Listening for Babble alerts on $server (topic hidden)."
+
+# Google backup checker: its status address is read every minute. If Google says the
+# Pro is on sale, this PC sends the alarm to ntfy (Google itself can't), so the phone,
+# iPad and this PC all ring. Only ntfy and Google are contacted, never Babble's site.
+$GoogleStatusUrl = if ($config.googleStatus) { [string]$config.googleStatus } else {
+    'https://script.google.com/macros/s/AKfycbyyXUuPcUpP_wy-AUlCgoz2ELiYV8sW8CakV3NkIogx7Xfa5Hkxnw65UtkzlHWOzQV3/exec' }
+$RelayPath = Join-Path $AppDir 'google-relayed.txt'
+$loopCount = 0
+function Invoke-GoogleRelay {
+    $wc = New-Object System.Net.WebClient
+    $wc.Encoding = [System.Text.Encoding]::UTF8
+    $wc.Headers['User-Agent'] = 'babble-alarm-pc/1.0'
+    $status = $wc.DownloadString($GoogleStatusUrl) | ConvertFrom-Json
+    $wc.Dispose()
+    $key = $null; $isTest = $false
+    if ($status.test) { $key = 'test:' + $status.test; $isTest = $true }
+    elseif ($status.released -and $status.releasedAt) {
+        $age = [DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse([string]$status.releasedAt)
+        if ($age.TotalHours -lt 6) { $key = 'release:' + $status.releasedAt }
+    }
+    if (-not $key) { return }
+    $done = if (Test-Path $RelayPath) { (Get-Content $RelayPath -Raw).Trim() } else { '' }
+    if ($done -eq $key) { return }
+    Set-Content -Path $RelayPath -Value $key -Encoding ASCII
+    $title = if ($isTest) { 'TEST: Google backup alarm (relayed by PC)' } else { 'Babble Steam Frame tracker looks AVAILABLE - go order! [Google backup]' }
+    $msg = if ($isTest) { 'Test of the Google backup checker. Relayed by your PC.' } else { "The Google backup checker says the Pro can be ordered now:`n- " + (@($status.reasons) -join "`n- ") }
+    $body = @{ topic = $topic; title = $title; message = $msg; priority = 5; tags = @('rotating_light'); click = $StoreUrl } | ConvertTo-Json -Compress
+    $pc = New-Object System.Net.WebClient
+    $pc.Headers['Content-Type'] = 'application/json'
+    $pc.Encoding = [System.Text.Encoding]::UTF8
+    [void]$pc.UploadString("$server/", 'POST', $body)
+    $pc.Dispose()
+    Write-Log "Relayed Google backup alarm to ntfy ($key)."
+}
 while ($true) {
     try {
         $client = New-Object System.Net.WebClient
@@ -318,6 +352,10 @@ while ($true) {
     } catch {
         Write-Log "Check failed (will retry): $($_.Exception.Message)"
     }
+    if ($loopCount % 2 -eq 0 -and -not $DryRun) {
+        try { Invoke-GoogleRelay } catch { Write-Log "Google status check failed (will retry): $($_.Exception.Message)" }
+    }
+    $loopCount++
     if ($Once) { break }
     Start-Sleep -Seconds 30
 }
