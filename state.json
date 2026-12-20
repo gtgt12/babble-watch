@@ -12,7 +12,7 @@
         "No calibration. Put it on, and it works.",
         "Our next-generation mouth tracker, designed specifically around Steam Frame. Two state-of-the-art cameras and a brand new model, running entirely on-device, at less than half the power of our current hardware.",
         "Price TBA",
-        "Orders opening soon · Est. December 2026",
+        "Orders opening soon · EST February–March 2027",
         "Not a pre-order.",
         "Pro will be in stock when orders open.",
         "Ships from North America",
@@ -60,18 +60,18 @@
         "Ships from",
         "North America, within days of ordering",
         "Availability",
-        "Est. December 2026",
+        "EST February–March 2027",
         "Price",
         "TBA",
         "Specifications may change before release.",
         "Stay tuned",
-        "Orders are estimated to open in December 2026, and we have a whole lot to show you before then.",
+        "Orders are estimated to open in February–March 2027, and we have a whole lot to show you before then.",
         "Join the Discord",
         "Back to the shop"
       ]
     },
     "shop": {
-      "released": false,
+      "released": true,
       "lines": [
         "Gear that gets you",
         "talking",
@@ -82,7 +82,7 @@
         "Steam Frame",
         "Coming Soon",
         "Babble Mouth Tracker Pro",
-        "Est. Dec 2026",
+        "EST February–March 2027",
         "Orders opening soon",
         "No calibration, two cameras, on-device tracking. Designed around Steam Frame.",
         "Accessory",
@@ -167,7 +167,7 @@
     ]
   },
   "google_relayed": "test:2026-12-17T22:25:10.291Z",
-  "reminders_left": 0,
+  "reminders_left": 2,
   "fail_streak": 0,
   "fail_notified": false,
   "heartbeat": "2026-12-07"
