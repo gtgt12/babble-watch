@@ -71,7 +71,7 @@
       ]
     },
     "shop": {
-      "released": true,
+      "released": false,
       "lines": [
         "Gear that gets you",
         "talking",
@@ -167,7 +167,7 @@
     ]
   },
   "google_relayed": "test:2026-12-17T22:25:10.291Z",
-  "reminders_left": 2,
+  "reminders_left": 0,
   "fail_streak": 0,
   "fail_notified": false,
   "heartbeat": "2026-12-07"

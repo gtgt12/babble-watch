@@ -89,7 +89,8 @@ PAGES = [
         "must_contain": ["Mouth Tracker Pro"],
         "alarm_if_found": [],
         # The Pro's card in the shop says "Coming Soon", "Est. Dec 2026", "Orders opening soon".
-        "alarm_if_missing": ["Orders opening soon", "Coming Soon", "Est. Dec"],
+        # (Not the date: it moves, e.g. Dec 2026 -> Feb-Mar 2027, without being a release.)
+        "alarm_if_missing": ["Orders opening soon", "Coming Soon"],
         "raw_alarm_if_found": [],
         "raw_alarm_if_missing": [],
         "watch_buttons": False,
